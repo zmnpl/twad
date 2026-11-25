@@ -58,6 +58,15 @@ Precompiled binaries are added to the [releases page](https://github.com/zmnpl/t
 go install github.com/zmnpl/twad@latest
 ```
 
+### Desktop UI (experimental)
+
+There is also a desktop user interface built with [Wails](https://wails.io). It isn't part of the default build, because it needs GTK 3 and WebKitGTK (`webkit2gtk-4.1`) on Linux. Build it with the `wails` tag and start it with `-wails`:
+
+```bash
+go build -tags wails,gtk3
+./twad -wails
+```
+
 ## d) Windows
 
 * Download the .exe from the [releases page](https://github.com/zmnpl/twad/releases)

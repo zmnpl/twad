@@ -16,6 +16,7 @@ func main() {
 	rofi := flag.Bool("rofi", false, "Run rofi mode.")
 	dmenu := flag.Bool("dmenu", false, "Run dmenu mode.")
 	bubbletea := flag.Bool("bubbletea", false, "Use the user interface built with bubbletea.")
+	wails := flag.Bool("wails", false, "Use the desktop user interface built with wails.")
 	flag.Parse()
 
 	if err := base.Setup(); err != nil {
@@ -39,6 +40,14 @@ func main() {
 
 	if *bubbletea {
 		if err := bubbletui.Draw(); err != nil {
+			fmt.Fprintf(os.Stderr, "twad: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if *wails {
+		if err := drawWails(); err != nil {
 			fmt.Fprintf(os.Stderr, "twad: %v\n", err)
 			os.Exit(1)
 		}

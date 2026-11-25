@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>twad</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header id="header">
+      <pre id="logo"></pre>
+      <div id="subtitle"></div>
+    </header>
+
+    <!-- default view: command preview, games and details of the selected game -->
+    <div id="overview">
+      <section id="preview" class="box"></section>
+      <div id="main">
+        <section id="games" class="box"><h2 class="box-title">Games</h2><div class="scroll"><table></table></div></section>
+        <div id="detail">
+          <section id="side1" class="box"></section>
+          <section id="side2" class="box"></section>
+        </div>
+      </div>
+    </div>
+
+    <!-- help, options, idgames, ...; replaces the overview -->
+    <section id="content" class="box" hidden></section>
+
+    <footer id="keymap" class="box"></footer>
+    <div id="status"></div>
+  </div>
+
+  <div id="dialog-layer" hidden></div>
+</body>
+</html>
