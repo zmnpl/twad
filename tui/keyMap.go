@@ -228,7 +228,7 @@ func (u *ui) editGame(g *games.Game) {
 
 // "quickload" tries to load the latest savegame
 func (u *ui) quickload(g *games.Game) {
-	u.launch(g, func() { g.Quickload() })
+	u.launch(g, g.Quickload)
 }
 
 func (u *ui) warpGame(g *games.Game) {

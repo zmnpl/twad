@@ -220,15 +220,18 @@ func (u *ui) selectedGameChanged(g *games.Game) {
 }
 
 // launch runs a game in the background, so the ui stays responsive while playing
-func (u *ui) launch(g *games.Game, run func()) {
+func (u *ui) launch(g *games.Game, run func() error) {
 	u.statusline.SetText(fmt.Sprintf(" Playing %v ...", g.Name))
 
 	go func() {
-		run()
+		err := run()
 
 		// back to the ui goroutine
 		u.app.QueueUpdateDraw(func() {
 			u.statusline.Clear()
+			if err != nil {
+				u.showError("Running "+g.Name+" failed", err.Error(), nil, nil)
+			}
 			// playtime and stats changed
 			if selected, ok := u.selectedGame(); ok && selected == g {
 				u.selectedGameChanged(g)

@@ -202,7 +202,7 @@ func (m *btModel) editGame(g *games.Game) tea.Cmd {
 
 // "quickload" tries to load the latest savegame
 func (m *btModel) quickload(g *games.Game) tea.Cmd {
-	return m.launch(g, func() { g.Quickload() })
+	return m.launch(g, g.Quickload)
 }
 
 func (m *btModel) showDemos(g *games.Game) tea.Cmd {

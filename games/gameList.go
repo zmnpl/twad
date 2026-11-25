@@ -12,7 +12,8 @@ import (
 )
 
 // GameList holds all the games configured
-type GameList []Game
+// pointers, so a game keeps its address while the list changes; a running game updates the right one
+type GameList []*Game
 
 var (
 	once            sync.Once
@@ -45,18 +46,6 @@ func LoadError() error {
 	return loadErr
 }
 
-// c := make(chan func() error, 10)
-// go foo(c)
-// QueuePersist = func() {
-// 	c <- Persist
-// }
-// var QueuePersist func()
-// func foo(bar chan func() error) {
-// 	for f := range bar {
-// 		f()
-// 	}
-//}
-
 // InformChangeListeners triggers the given function for each registered listener
 func InformChangeListeners() {
 	for _, f := range changeListeners {
@@ -73,9 +62,9 @@ func RegisterChangeListener(f func()) {
 // AddGame adds a game to the list
 // this triggers the list to be written to disk as well
 func AddGame(g Game) {
-	instance = append(instance, g)
+	instance = append(instance, &g)
 	InformChangeListeners()
-	Persist() // TODO: Could be done in a goroutine; Maybe queue via channel
+	Persist()
 }
 
 // RemoveGameAt removes the game at the given index
@@ -91,18 +80,6 @@ func SortAlph() {
 		return instance[i].Name < instance[j].Name
 	})
 	Persist()
-}
-
-// MaxModCount returns the biggest number of mods for a single game
-// this is useful for table creation, to know how many colums one needs
-func MaxModCount() int {
-	maxCnt := 0
-	for _, g := range instance {
-		if len(g.Mods) > maxCnt {
-			maxCnt = len(g.Mods)
-		}
-	}
-	return maxCnt + 1
 }
 
 // GameCount returns the number of games available
@@ -146,8 +123,9 @@ func loadGames() error {
 		return fmt.Errorf("%s: %w", gamesJSONPath(), err)
 	}
 
-	for i := range instance {
-		go instance[i].ReadLatestStats()
+	// not in goroutines: the ui and Persist read these right away
+	for _, g := range instance {
+		g.ReadLatestStats()
 	}
 
 	return nil

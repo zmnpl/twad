@@ -112,24 +112,11 @@ func (m *btModel) showWarp(g *games.Game) tea.Cmd {
 			demo := demoName.value()
 			m.reset()
 
-			return m.launch(g, func() {
-				if mapSelect.current > 0 {
-					mapName := maps[mapSelect.value()]
-					if len(demo) > 0 {
-						g.GoToMapRecord(mapName, difficulty, demo)
-						return
-					}
-					g.GoToMap(mapName, difficulty)
-					return
-				}
-
-				// supplying a demoname automatically starts recording
-				if len(demo) > 0 {
-					g.WarpRecord(episode, level, difficulty, demo)
-					return
-				}
-				g.Warp(episode, level, difficulty)
-			})
+			mapName := ""
+			if mapSelect.current > 0 {
+				mapName = maps[mapSelect.value()]
+			}
+			return m.launch(g, func() error { return g.Start(mapName, episode, level, difficulty, demo) })
 		}}},
 	}
 	m.showDialog(f.init(0), 62, true)
@@ -262,6 +249,10 @@ func (m *btModel) newAddEditGame(g *games.Game) *btForm {
 		title:  title,
 		fields: []*btField{name, sourcePort, iwad, ownCfg, sharedCfg, url, envVars, customParams},
 		buttons: []btButton{{shared.Dict.AeOkButton, func(m *btModel) tea.Cmd {
+			if err := games.NameConflict(g, strings.TrimSpace(name.value())); err != nil {
+				m.showError("Name taken", err.Error(), nil)
+				return nil
+			}
 			g.Name = strings.TrimSpace(name.value())
 			g.Port = sourcePort.value()
 			g.Iwad = iwad.value()

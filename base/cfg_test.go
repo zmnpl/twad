@@ -189,8 +189,8 @@ func TestGetFileFromPK3(t *testing.T) {
 	}
 	w := zip.NewWriter(f)
 	for name, content := range map[string]string{
-		"maps/map01.wad":  "not a map",
-		"content/mapinfo": "map aeon01 \"Vanish\"\nmap aeon02 \"Solitaire\"",
+		"maps/map01.wad":      "not a map",
+		"content/MAPINFO.txt": "map aeon01 \"Vanish\"\nmap aeon02 \"Solitaire\"",
 	} {
 		fw, _ := w.Create(name)
 		fw.Write([]byte(content))
@@ -208,5 +208,67 @@ func TestGetFileFromPK3(t *testing.T) {
 
 	if _, err := GetFileFromPK3(pk3, "missing"); err == nil {
 		t.Error("expected an error for a missing file")
+	}
+}
+
+func writeZip(t *testing.T, files map[string]string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "mod.zip")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := zip.NewWriter(f)
+	for name, content := range files {
+		fw, _ := w.Create(name)
+		fw.Write([]byte(content))
+	}
+	w.Close()
+	f.Close()
+	return p
+}
+
+func TestImportArchive(t *testing.T) {
+	newHome(t)
+	Config().WadDir = t.TempDir()
+
+	good := writeZip(t, map[string]string{"maps/aeon.wad": "wad"})
+	if err := ImportArchive(good, "aeon"); err != nil {
+		t.Fatal(err)
+	}
+	if content, _ := os.ReadFile(filepath.Join(instance.WadDir, "aeon", "maps", "aeon.wad")); string(content) != "wad" {
+		t.Errorf("extracted %q", content)
+	}
+
+	evil := writeZip(t, map[string]string{"../../evil.txt": "pwned"})
+	if err := ImportArchive(evil, "evil"); err == nil {
+		t.Error("expected an error for an entry outside of the mod folder")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(instance.WadDir), "evil.txt")); err == nil {
+		t.Error("archive wrote outside of the WAD dir")
+	}
+
+	if err := ImportArchive(good, "../outside"); err == nil {
+		t.Error("expected an error for a mod name outside of the WAD dir")
+	}
+}
+
+func TestProcessSourcePortCfg(t *testing.T) {
+	newHome(t)
+	Config().WadDir = "/doom"
+	ini := filepath.Join(t.TempDir(), "gzdoom.ini")
+	original := "  [GlobalSettings]\nx=1\n[FileSearch.Directories]\nPATH=/doom2"
+	os.WriteFile(ini, []byte(original), 0644)
+
+	processSourcePortCfg(ini)
+	want := "  [GlobalSettings]\nx=1\n[FileSearch.Directories]\nPATH=/doom\nPATH=/doom2"
+	if content, _ := os.ReadFile(ini); string(content) != want {
+		t.Errorf("got %q", content)
+	}
+
+	// already there; nothing changes
+	processSourcePortCfg(ini)
+	if content, _ := os.ReadFile(ini); string(content) != want {
+		t.Errorf("second run changed it to %q", content)
 	}
 }

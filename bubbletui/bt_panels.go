@@ -143,7 +143,7 @@ func (l *btDemoList) update(m *btModel, key tea.KeyMsg) tea.Cmd {
 	// enter plays demo
 	case "enter":
 		name := l.demos[l.cursor].Name()
-		return m.launch(l.g, func() { l.g.PlayDemo(name) })
+		return m.launch(l.g, func() error { return l.g.PlayDemo(name) })
 
 	case "delete":
 		name := l.demos[l.cursor].Name()

@@ -63,23 +63,11 @@ func (u *ui) makeWarpRecord(game *games.Game) *tview.Form {
 		u.appModeNormal()
 
 		i, beamToMapDisplayName := mapSelect.GetCurrentOption()
-		u.launch(game, func() {
-			if i > 0 {
-				if len(demo) > 0 {
-					game.GoToMapRecord(maps[beamToMapDisplayName], difficulty, demo)
-					return
-				}
-				game.GoToMap(maps[beamToMapDisplayName], difficulty)
-				return
-			}
-
-			// supplying a demoname automatically starts recording
-			if len(demo) > 0 {
-				game.WarpRecord(episode, level, difficulty, demo)
-			} else {
-				game.Warp(episode, level, difficulty)
-			}
-		})
+		mapName := ""
+		if i > 0 {
+			mapName = maps[beamToMapDisplayName]
+		}
+		u.launch(game, func() error { return game.Start(mapName, episode, level, difficulty, demo) })
 	})
 
 	return warpRecordForm

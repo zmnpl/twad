@@ -9,19 +9,19 @@ import (
 	"strings"
 )
 
+var chocolateStatsRegex = regexp.MustCompile(`(?s)=+.*?(?P<mapName>\w+).*?=+\s*?` +
+	`Time: (?P<timeMinutes>\d+):(?P<timeSeconds>\d+) \(par: (?P<timeParMinutes>\d+):(?P<timeParSeconds>\d+)\)\s*?` +
+	`Player.*?` +
+	`Kills: (?P<kills>\d+) \/ (?P<killsTotal>\d+) .*?` +
+	`Items: (?P<items>\d+) \/ (?P<itemsTotal>\d+).*?` +
+	`Secrets: (?P<secrets>\d+) \/ (?P<secretsTotal>\d+) .*?\)`)
+
 // Crispy / Chocolate
 func GetChocolateStats(path string) ([]MapStats, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-
-	chocolateStatsRegex := regexp.MustCompile(`(?s)=+.*?(?P<mapName>\w+).*?=+\s*?` +
-		`Time: (?P<timeMinutes>\d+):(?P<timeSeconds>\d+) \(par: (?P<timeParMinutes>\d+):(?P<timeParSeconds>\d+)\)\s*?` +
-		`Player.*?` +
-		`Kills: (?P<kills>\d+) \/ (?P<killsTotal>\d+) .*?` +
-		`Items: (?P<items>\d+) \/ (?P<itemsTotal>\d+).*?` +
-		`Secrets: (?P<secrets>\d+) \/ (?P<secretsTotal>\d+) .*?\)`)
 
 	maps := make([]MapStats, 0)
 	matchedMaps := chocolateStatsRegex.FindAllString(string(content), -1)

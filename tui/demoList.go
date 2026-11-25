@@ -45,7 +45,7 @@ func (u *ui) makeDemoList(g *games.Game) (*tview.Flex, error) {
 	// hit enter plays demo
 	demoList.SetSelectedFunc(func(index int, mainText string, secondaryText string, shortcut rune) {
 		name := demos[index].Name()
-		u.launch(g, func() { g.PlayDemo(name) })
+		u.launch(g, func() error { return g.PlayDemo(name) })
 	})
 
 	// removes demo at given index and focuses app properly

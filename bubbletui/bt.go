@@ -69,7 +69,10 @@ type btModel struct {
 }
 
 type (
-	btGameDoneMsg     struct{}
+	btGameDoneMsg struct {
+		name string
+		err  error
+	}
 	btStatusMsg       string
 	btDownloadDoneMsg struct {
 		path, title string
@@ -109,6 +112,9 @@ func (m *btModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case btGameDoneMsg:
 		m.status = ""
 		m.selectedGameChanged()
+		if msg.err != nil {
+			m.showError("Running "+msg.name+" failed", msg.err.Error(), nil)
+		}
 	case btStatusMsg:
 		m.status = string(msg)
 	case btDownloadDoneMsg:
@@ -191,7 +197,7 @@ func (m *btModel) selectedGame() (*games.Game, bool) {
 	if m.cursor < 0 || m.cursor >= len(allGames) {
 		return nil, false
 	}
-	return &allGames[m.cursor], true
+	return allGames[m.cursor], true
 }
 
 // selectedGameChanged updates everything showing details of the selected game
@@ -225,11 +231,10 @@ func (m *btModel) closeDialog() {
 }
 
 // launch runs a game without blocking the ui
-func (m *btModel) launch(g *games.Game, run func()) tea.Cmd {
+func (m *btModel) launch(g *games.Game, run func() error) tea.Cmd {
 	m.status = fmt.Sprintf(" Playing %v ...", g.Name)
 	return func() tea.Msg {
-		run()
-		return btGameDoneMsg{}
+		return btGameDoneMsg{g.Name, run()}
 	}
 }
 
@@ -266,7 +271,7 @@ func (m *btModel) updateGames(key tea.KeyMsg) tea.Cmd {
 
 	if key.String() == "enter" {
 		if g, ok := m.selectedGame(); ok {
-			return m.launch(g, func() { g.Run() })
+			return m.launch(g, g.Run)
 		}
 		return nil
 	}
@@ -284,7 +289,7 @@ func (m *btModel) gamesView(width, height int) string {
 	for c, col := range cols {
 		widths[c] = ansi.StringWidth(col.header)
 		for i := range allGames {
-			widths[c] = max(widths[c], ansi.StringWidth(col.value(&allGames[i])))
+			widths[c] = max(widths[c], ansi.StringWidth(col.value(allGames[i])))
 		}
 	}
 	// shrink the name column, when the table doesn't fit
@@ -312,7 +317,7 @@ func (m *btModel) gamesView(width, height int) string {
 	m.offset = btScroll(m.cursor, m.offset, m.tableHeight)
 	focused := m.focused() == nil
 	for i := m.offset; i < len(allGames) && i < m.offset+m.tableHeight; i++ {
-		g := &allGames[i]
+		g := allGames[i]
 		row := make([]string, len(cols))
 		if i == m.cursor {
 			for c, col := range cols {

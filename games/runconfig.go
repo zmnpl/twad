@@ -14,25 +14,12 @@ type runOptionSet struct {
 	skill         int
 }
 
-var defaultRunConfig = runOptionSet{
-	//loadLastSave: false,
-	//shouldWarp: false,
-	//shouldBeam: false,
-	//beamToMap 2,
-	//recDemo: false,
-	//plyDemo: false,
-	//demoName: "",
-	//warpEpisode: 1,
-	//warpLevel: 1,
-	//skill: 2,
-}
-
 // use function currying approach to set options instead of working on a pointer
 // results in nice syntac for using newRunConfig(...)
 type runOption func(r runOptionSet) runOptionSet
 
 func newRunConfig(os ...runOption) runOptionSet {
-	ros := defaultRunConfig
+	ros := runOptionSet{}
 	for _, o := range os {
 		ros = o(ros)
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"os/exec"
 	"path"
@@ -67,62 +68,38 @@ func NewGame(name, sourceport, sharedConfig, iwad string) Game {
 	return game
 }
 
-// Run executes given configuration and launches the mod
-// Just a wrapper for game.run
-func (g *Game) Run() (err error) {
-	g.run(newRunConfig())
-	return
+// Run launches the game
+func (g *Game) Run() error {
+	return g.run(newRunConfig())
 }
 
 // Quickload starts the game from it's last savegame
-// Just a wrapper for game.run
-func (g *Game) Quickload() (err error) {
-	g.run(newRunConfig(quickload()))
-	return
+func (g *Game) Quickload() error {
+	return g.run(newRunConfig(quickload()))
 }
 
-// Warp lets you select episode and level to start in
-// Just a wrapper for game.run
-func (g *Game) Warp(episode, level, skill int) (err error) {
-	g.run(newRunConfig(
-		warp(episode, level),
-		setSkill(ports.AdjustedSkill(g.Port, skill))))
-	return
+// Start launches the game at mapName (zdoom ports only) or else at episode and level
+// a demoName starts recording a demo
+func (g *Game) Start(mapName string, episode, level, skill int, demoName string) error {
+	return g.run(g.startConfig(mapName, episode, level, skill, demoName))
 }
 
-// WarpRecord lets you select episode and level to start in
-// Just a wrapper for game.run
-func (g *Game) WarpRecord(episode, level, skill int, demoName string) (err error) {
-	g.run(newRunConfig(
-		warp(episode, level),
-		setSkill(ports.AdjustedSkill(g.Port, skill)),
-		recordDemo(demoName)))
-	return
-}
-
-// GoToMap lets you select a specific map from a mod based on it's name
-// Just a wrapper for game.run
-func (g *Game) GoToMap(mapName string, skill int) (err error) {
-	g.run(newRunConfig(
-		goToMap(mapName),
-		setSkill(ports.AdjustedSkill(g.Port, skill))))
-	return
-}
-
-// GoToMapRecord lets you select a specific map from a mod based on it's name
-// Just a wrapper for game.run
-func (g *Game) GoToMapRecord(mapName string, skill int, demoName string) (err error) {
-	g.run(newRunConfig(
-		goToMap(mapName),
-		setSkill(ports.AdjustedSkill(g.Port, skill)),
-		recordDemo(demoName)))
-	return
+func (g *Game) startConfig(mapName string, episode, level, skill int, demoName string) runOptionSet {
+	opts := []runOption{setSkill(ports.AdjustedSkill(g.Port, skill))}
+	if mapName != "" {
+		opts = append(opts, goToMap(mapName))
+	} else {
+		opts = append(opts, warp(episode, level))
+	}
+	if demoName != "" {
+		opts = append(opts, recordDemo(demoName))
+	}
+	return newRunConfig(opts...)
 }
 
 // PlayDemo replays the given demo file
-// Wrapper for game.run
-func (g *Game) PlayDemo(name string) {
-	g.run(newRunConfig(playDemo(name)))
+func (g *Game) PlayDemo(name string) error {
+	return g.run(newRunConfig(playDemo(name)))
 }
 
 // AddMod adds mod
@@ -137,39 +114,28 @@ func (g *Game) RemoveMod(i int) {
 	g.Mods = append(g.Mods[0:i], g.Mods[i+1:]...)
 }
 
-func (g *Game) run(rcfg runOptionSet) (err error) {
+func (g *Game) run(rcfg runOptionSet) error {
 	start := time.Now()
-
-	// change working directory to redirect stat file output
-	// for boom ports only
-	wd, wdChangeError := os.Getwd()
-	if ports.Family(g.Port) == ports.Boom {
-		os.Chdir(g.getSaveDir())
-	}
 
 	// rip and tear!
 	doom := g.composeProcess(g.getLaunchParams(rcfg))
+	// boom ports write their stat file into the working directory
+	if ports.Family(g.Port) == ports.Boom {
+		doom.Dir = g.getSaveDir()
+	}
 	output, err := doom.CombinedOutput()
 	if err != nil {
-		os.WriteFile("twad.log", []byte(fmt.Sprintf("%v\n\n%v\n\n%v\n\n%v", string(output), err.Error(), g.getLaunchParams(rcfg), doom)), 0755)
-		return err
+		logPath := filepath.Join(base.GetConfigFolder(), "twad.log")
+		os.WriteFile(logPath, []byte(fmt.Sprintf("%v\n\n%v\n\n%v", string(output), err.Error(), doom)), 0644)
+		return fmt.Errorf("%v: %w (output in %v)", g.Port, err, logPath)
 	}
 
-	// change back working directory to where it was
-	wdNow, _ := os.Getwd()
-	if wd != wdNow && wdChangeError == nil {
-		os.Chdir(wd)
-	}
-
-	playtime := time.Since(start).Milliseconds()
-	g.Playtime = g.Playtime + playtime
+	g.Playtime += time.Since(start).Milliseconds()
 	g.LastPlayed = time.Now().Format("2006-01-02 15:04:05MST")
-
-	// could take a while ...
-	go g.processOutput(string(output))
-	go g.ReadLatestStats()
-
-	return
+	// not in goroutines: the ui reads these once run returns
+	g.processOutput(string(output))
+	g.ReadLatestStats()
+	return Persist()
 }
 
 func (g *Game) composeProcess(params []string) (cmd *exec.Cmd) {
@@ -357,10 +323,7 @@ func (g *Game) loadSaveStats(s *st.Savegame) {
 
 // GetSaveMeta reads meta information for the given savegame
 func (g *Game) GetSaveMeta(savePath string) st.SaveMeta {
-	if ports.Family(g.Port) == ports.Chocolate {
-		meta, _ := st.ChocolateMetaFromBinary(savePath)
-		return meta
-	} else if ports.Family(g.Port) == ports.Boom {
+	if f := ports.Family(g.Port); f == ports.Chocolate || f == ports.Boom {
 		meta, _ := st.ChocolateMetaFromBinary(savePath)
 		return meta
 	}
@@ -472,22 +435,36 @@ func (g Game) ModMaps() map[string]string {
 		// pk3s
 		if strings.HasSuffix(strings.ToLower(v), ".pk3") {
 			mapCounter := 1
-			lines, _ := base.GetFileLinesFromPK3(filepath.Join(base.Config().WadDir, v), "mapinfo")
+			pk3 := filepath.Join(base.Config().WadDir, v)
+			lines, err := base.GetFileLinesFromPK3(pk3, "zmapinfo")
+			if err != nil {
+				lines, _ = base.GetFileLinesFromPK3(pk3, "mapinfo")
+			}
 			for _, l := range lines {
-				// example line
-				// map aeon22 "Decayed and Conquered"
-				if strings.HasPrefix(l, "map") {
-					fields := strings.Split(l, " ")
-					if len(fields) >= 3 {
-						maps[fmt.Sprintf("%02d %v", mapCounter, strings.Trim(fields[2], "\""))] = fields[1]
-						mapCounter += 1
-					}
+				if name, title, ok := parseMapLine(l); ok {
+					maps[fmt.Sprintf("%02d %v", mapCounter, title)] = name
+					mapCounter++
 				}
 			}
 		}
 	}
 
 	return maps
+}
+
+// parseMapLine reads a map definition from a (z)mapinfo line like:
+// map aeon22 "Decayed and Conquered"
+// map MAP01 lookup HUSTR_1 (no title; the map name is used)
+func parseMapLine(l string) (name, title string, ok bool) {
+	fields := strings.Fields(l)
+	if len(fields) < 2 || !strings.EqualFold(fields[0], "map") {
+		return "", "", false
+	}
+	name, title = fields[1], fields[1]
+	if quoted := strings.SplitN(l, "\"", 3); len(quoted) == 3 {
+		title = quoted[1]
+	}
+	return name, title, true
 }
 
 // Demos returns the demo files existing for the game
@@ -538,11 +515,32 @@ func (g *Game) getDemoDir() string {
 	return filepath.Join(base.GetDemoFolder(), g.cleansedName())
 }
 
+var cleanser = regexp.MustCompile("[^a-zA-Z0-9]+")
+
 // cleansedName removes all but alphanumeric characters from name
 // used for directory names
 func (g *Game) cleansedName() string {
-	cleanser, _ := regexp.Compile("[^a-zA-Z0-9]+")
-	return cleanser.ReplaceAllString(g.Name, "")
+	return cleansedName(g.Name)
+}
+
+func cleansedName(name string) string {
+	if cleansed := cleanser.ReplaceAllString(name, ""); cleansed != "" {
+		return cleansed
+	}
+	// no ascii letters at all; a hash keeps it apart from other games
+	h := fnv.New32a()
+	h.Write([]byte(name))
+	return fmt.Sprintf("game%08x", h.Sum32())
+}
+
+// NameConflict returns an error, if another game than g would share save and config folders with the given name
+func NameConflict(g *Game, name string) error {
+	for _, other := range instance {
+		if other != g && cleansedName(other.Name) == cleansedName(name) {
+			return fmt.Errorf("%q would share savegames with %q; choose another name", name, other.Name)
+		}
+	}
+	return nil
 }
 
 // processOutput processes the terminal output of the zdoom port
@@ -551,17 +549,15 @@ func (g *Game) processOutput(output string) {
 		g.ConsoleStats = make(map[string]int)
 	}
 	for _, v := range strings.Split(output, "\n") {
-		if stat, increment := parseStatline(v, g); stat != "" {
+		if stat, increment := parseStatline(v); stat != "" {
 			g.ConsoleStats[stat] = g.ConsoleStats[stat] + increment
 		}
 	}
-
-	Persist()
 }
 
 // parseStatLine receives each line from processOutput()
 // if the line matches a known pattern it will be added to the games stats
-func parseStatline(line string, g *Game) (string, int) {
+func parseStatline(line string) (string, int) {
 	line = strings.TrimSpace(line)
 	switch {
 
@@ -570,9 +566,6 @@ func parseStatline(line string, g *Game) (string, int) {
 
 	case strings.HasPrefix(line, "You got the "):
 		return strings.TrimSuffix(strings.TrimPrefix(line, "You got the "), "!"), 1
-
-	case strings.HasPrefix(line, "Level map01 - Kills: 10/19 - Items: 8/9 - Secrets: 0/5 - Time: 0:35"):
-		return "", 1
 
 	default:
 		return "", 0

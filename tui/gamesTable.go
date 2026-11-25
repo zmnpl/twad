@@ -25,7 +25,7 @@ func (u *ui) makeGamesTable() *tview.Table {
 
 	u.gamesTable.SetSelectedFunc(func(r int, c int) {
 		if g, ok := gameAt(r); ok {
-			u.launch(g, func() { g.Run() })
+			u.launch(g, g.Run)
 		}
 	})
 
@@ -57,7 +57,7 @@ func gameAt(r int) (*games.Game, bool) {
 	if r < gamesTableHeaderRows || r-gamesTableHeaderRows >= len(allGames) {
 		return nil, false
 	}
-	return &allGames[r-gamesTableHeaderRows], true
+	return allGames[r-gamesTableHeaderRows], true
 }
 
 // selectedGame returns the game selected in the games table
@@ -83,7 +83,7 @@ func (u *ui) populateGamesTable() {
 
 	allGames := games.Games()
 	for i := range allGames {
-		u.setGameRow(i+gamesTableHeaderRows, &allGames[i])
+		u.setGameRow(i+gamesTableHeaderRows, allGames[i])
 	}
 }
 

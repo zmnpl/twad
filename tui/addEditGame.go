@@ -127,6 +127,10 @@ func (u *ui) makeAddEditGame(g *games.Game) *tview.Flex {
 	ae.AddFormItem(inputCustomParams)
 
 	ae.AddButton(shared.Dict.AeOkButton, func() {
+		if err := games.NameConflict(g, strings.TrimSpace(inputName.GetText())); err != nil {
+			u.showError("Name taken", err.Error(), ae, nil)
+			return
+		}
 		g.Name = strings.TrimSpace(inputName.GetText())
 		_, g.Port = inputSourcePort.GetCurrentOption()
 		_, g.Iwad = inputIwad.GetCurrentOption()

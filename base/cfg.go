@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,7 +14,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/mholt/archiver/v3"
+	"github.com/mholt/archives"
 	"github.com/zmnpl/twad/helper"
 	"github.com/zmnpl/twad/ports"
 )
@@ -278,18 +279,6 @@ func Persist() error {
 	return WriteFileAtomic(configFullPath(), JSON)
 }
 
-// WadDirIsSane checks if the configured DOOMWADDIR is something useful
-// The root directory "/" for example is a bad idea, especially considering zip import functionality
-func WadDirIsSane() bool {
-	if instance.WadDir == "/" {
-		return false
-	}
-	// TODO: other bad ideas?
-	// contains no wad
-
-	return true
-}
-
 // ModOk checks, if the given mod (relative file path) exists within the configured DOOMWADDIR
 // TODO: Maybe even check with MD5
 func ModOk(mod string) bool {
@@ -317,67 +306,94 @@ func EnableBasePath() error {
 	return nil
 }
 
-// ImportArchive imports given archive into a subfolder of the base path
-func ImportArchive(zipPath, modName string) (err error) {
-	err = archiver.Unarchive(zipPath, filepath.Join(instance.WadDir, modName))
-	return
-}
-
-func SourcePorts() []string {
-	sourceports := make([]string, len(instance.Ports))
-	for i := range instance.Ports {
-		sourceports[i] = filepath.Base(instance.Ports[i])
+// ImportArchive extracts the given archive into the subfolder modName of the WAD dir
+// os.Root refuses entries which would land outside of that folder, also through symlinks
+func ImportArchive(archivePath, modName string) error {
+	if !filepath.IsLocal(modName) {
+		return fmt.Errorf("%q is not a folder name within the WAD dir", modName)
 	}
-	return sourceports
+	target := filepath.Join(instance.WadDir, modName)
+	if err := os.MkdirAll(target, 0755); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(target)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	archive, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+
+	ctx := context.Background()
+	format, stream, err := archives.Identify(ctx, archivePath, archive)
+	if err != nil {
+		return err
+	}
+	extractor, ok := format.(archives.Extractor)
+	if !ok {
+		return fmt.Errorf("%v: can't extract this kind of file", archivePath)
+	}
+
+	return extractor.Extract(ctx, stream, func(ctx context.Context, f archives.FileInfo) error {
+		name := filepath.FromSlash(path.Clean(f.NameInArchive))
+		switch {
+		case f.IsDir():
+			return root.MkdirAll(name, 0755)
+		case !f.Mode().IsRegular():
+			return nil // links and such aren't needed for mods
+		}
+		if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
+			return err
+		}
+		in, err := f.Open()
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := root.Create(name)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	})
 }
 
 // Helper functions
 
 func processSourcePortCfg(path string) {
-	lines := sourcePortIniLines(path)
-	// if there are not lines for the respective config that is considered ok; maybe that config is not installed
-	if lines == nil {
+	content, err := os.ReadFile(path)
+	// a missing config is ok; maybe that port is not installed
+	if err != nil {
 		return
 	}
 
 	entry := "PATH=" + instance.WadDir
-	// if the config already has the set path, there is nothing more to do here
+	lines := strings.Split(string(content), "\n")
 	for _, l := range lines {
-		if strings.Contains(l, entry) {
+		// if the config already has the set path, there is nothing more to do here
+		if strings.TrimSpace(l) == entry {
 			return
 		}
 	}
 
-	var configData bytes.Buffer
-
-	for _, v := range lines {
-		v = strings.TrimSpace(v)
-		configData.WriteString(v + "\n")
-		if v == "[FileSearch.Directories]" {
-			configData.WriteString(entry + "\n")
+	out := make([]string, 0, len(lines)+1)
+	for _, l := range lines {
+		out = append(out, l)
+		if strings.TrimSpace(l) == "[FileSearch.Directories]" {
+			out = append(out, entry)
 		}
 	}
 
-	err := os.WriteFile(path, configData.Bytes(), 0755)
-	if err != nil {
-		// TODO - do we want to see that error?
-	}
-}
-
-func sourcePortIniLines(path string) []string {
-	lines := make([]string, 0, 1500)
-	doomini, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer doomini.Close()
-
-	scanner := bufio.NewScanner(doomini)
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
-	}
-
-	return lines
+	// runs in the background at start; nobody to tell, the port just doesn't find the WAD dir then
+	WriteFileAtomic(path, []byte(strings.Join(out, "\n")))
 }
 
 func configFullPath() string {
@@ -444,32 +460,14 @@ func PathHasIwads(path string) (bool, error) {
 	return false, nil
 }
 
-func GePathIwads(path string) ([]string, error) {
-	files, err := os.ReadDir(path)
-
-	if err != nil {
-		return nil, err
-	}
-
-	availableIwads := make([]string, 0, len(KnownIwads))
-	for _, file := range files {
-		iwadName := strings.ToLower(file.Name())
-		_, isIwad := KnownIwads[iwadName]
-		if isIwad {
-			availableIwads = append(availableIwads, file.Name())
-		}
-	}
-
-	return availableIwads, nil
-}
-
 // PortSharedConfigPath returns the path where common/shared configs for the given port should be stored
 func PortSharedConfigPath(port string) string {
 	return filepath.Join(GetSharedGameConfigFolder(), ports.CanonicalName(port))
 }
 
 // GetFileFromPK3 returns the content of one specific file from given pk3 file
-// The file is matched by its name, regardless of the directory it is in
+// The file is matched by its name without extension and ignoring case, regardless of the directory it is in;
+// so "mapinfo" finds MAPINFO.txt too
 func GetFileFromPK3(pk3Path string, filename string) ([]byte, error) {
 	r, err := zip.OpenReader(pk3Path)
 	if err != nil {
@@ -478,7 +476,8 @@ func GetFileFromPK3(pk3Path string, filename string) ([]byte, error) {
 	defer r.Close()
 
 	for _, f := range r.File {
-		if path.Base(f.Name) != filename {
+		base := path.Base(f.Name)
+		if f.FileInfo().IsDir() || !strings.EqualFold(strings.TrimSuffix(base, path.Ext(base)), filename) {
 			continue
 		}
 		content, err := f.Open()
@@ -489,18 +488,6 @@ func GetFileFromPK3(pk3Path string, filename string) ([]byte, error) {
 		return io.ReadAll(content)
 	}
 	return nil, fmt.Errorf("couldn't find %v in %v", filename, pk3Path)
-}
-
-// GetFileContentStringFromPK3 is a wrapper for GetFileFromPK3
-// It returns the files contents as string
-func GetFileContentStringFromPK3(pk3path, filename string) (contentString string, err error) {
-	content, err := GetFileFromPK3(pk3path, filename)
-	if err != nil {
-		return
-	}
-
-	contentString = string(content)
-	return
 }
 
 // GetFileLinesFromPK3 is a wrapper for GetFileFromPK3

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 
 	"github.com/zmnpl/twad/games"
@@ -14,9 +15,9 @@ import (
 func RunRofiMode(command string) {
 	var params []string
 	if command == "rofi" && commandExists("rofi") {
-		params = []string{"rofi", "-dmenu", "-p", "'Rip & Tear'"}
+		params = []string{"-dmenu", "-p", "Rip & Tear"}
 	} else if command == "dmenu" && commandExists("dmenu") {
-		params = []string{"-p", "'Rip & Tear'"}
+		params = []string{"-p", "Rip & Tear"}
 	} else {
 		return
 	}
@@ -47,7 +48,9 @@ func RunRofiMode(command string) {
 
 	// run selected game
 	if i, exists := rofiToGame[result]; exists {
-		games.Games()[i].Run()
+		if err := games.Games()[i].Run(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
 	}
 }
 

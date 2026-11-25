@@ -7,9 +7,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/zmnpl/goidgames"
 )
+
+// a stalled mirror must not hang the download forever
+var downloadClient = &http.Client{Timeout: 30 * time.Minute}
 
 // progressWriter reports the number of bytes written so far
 type progressWriter struct {
@@ -33,7 +37,8 @@ func DownloadIdGame(g goidgames.Idgame, dir string, progress func(total uint64))
 		return "", err
 	}
 
-	filePath := filepath.Join(dir, g.Filename)
+	// the name comes from the idgames api; never let it point outside of dir
+	filePath := filepath.Join(dir, filepath.Base(g.Filename))
 	var errs []error
 	for _, mirror := range goidgames.Mirrors {
 		url := fmt.Sprintf("%s/%s/%s", mirror, g.Dir, g.Filename)
@@ -49,7 +54,7 @@ func DownloadIdGame(g goidgames.Idgame, dir string, progress func(total uint64))
 
 // download fetches url into filePath; a partial file is removed on failure
 func download(url, filePath string, progress func(total uint64)) (err error) {
-	resp, err := http.Get(url)
+	resp, err := downloadClient.Get(url)
 	if err != nil {
 		return err
 	}

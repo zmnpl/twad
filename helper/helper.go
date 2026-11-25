@@ -49,7 +49,7 @@ func FilterExtensions(files []os.DirEntry, extensions string, includeDirs bool) 
 	n := 0
 	for _, f := range files {
 		ext := strings.ToLower(filepath.Ext(f.Name()))
-		if strings.Contains(extensions, ext) && !f.IsDir() {
+		if ext != "" && strings.Contains(extensions, ext) && !f.IsDir() {
 			files[n] = f
 			n++
 		} else if includeDirs && f.IsDir() {
@@ -71,12 +71,9 @@ func Openbrowser(url string) {
 	resp, err := client.Get(url)
 	// do nothing in case of error
 	if err != nil {
-		fmt.Println(err.Error())
 		return
 	}
-	// dummy
-	if resp.StatusCode == 404 {
-	}
+	resp.Body.Close()
 
 	// only when url is reachable
 	switch runtime.GOOS {
