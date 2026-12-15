@@ -111,16 +111,8 @@ func SaveFileExtension(port string) string {
 func SaveGameName(port, save string) string {
 	switch Family(port) {
 	case Chocolate, Boom:
-		if save != "" {
-			if strings.HasPrefix(save, "doomsav") {
-				save = strings.TrimSuffix(strings.TrimPrefix(save, "doomsav"), ".dsg")
-			} else if strings.HasPrefix(save, "woofsav") {
-				save = strings.TrimSuffix(strings.TrimPrefix(save, "woofsav"), ".dsg")
-			}
-
-			return save
-		}
-		return save
+		// -loadgame wants the slot number; prefixes differ per port (doomsav, woofsav, dsda-doom-savegame, ...)
+		return strings.TrimLeftFunc(strings.TrimSuffix(save, ".dsg"), func(r rune) bool { return r < '0' || r > '9' })
 	default:
 		return save
 	}
