@@ -21,6 +21,9 @@ func GetBoomStats(path string) ([]MapStats, error) {
 	maps := make([]MapStats, 0)
 	for _, l := range lines {
 		lvlMap := reSubMatchMap(boomStatsRege, l)
+		if lvlMap == nil { // header, blank or otherwise unrelated line
+			continue
+		}
 		currentMap := MapStats{}
 
 		if mapName, ok := lvlMap["mapName"]; ok {

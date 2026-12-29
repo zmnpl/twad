@@ -104,6 +104,9 @@ func fileLines(path string) ([]string, error) {
 
 func reSubMatchMap(r *regexp.Regexp, str string) map[string]string {
 	match := r.FindStringSubmatch(str)
+	if match == nil {
+		return nil
+	}
 	subMatchMap := make(map[string]string)
 	for i, name := range r.SubexpNames() {
 		if i != 0 {
